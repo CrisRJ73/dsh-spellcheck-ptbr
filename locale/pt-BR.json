@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Corretor ortográfico do compositor",
+    "description": "Liga o corretor nativo do navegador, em português do Brasil, no campo de mensagem e em qualquer outro campo de texto: acento errado, letra trocada ou duplicada aparece sublinhado enquanto você digita.",
+    "detail": "docs/DETAIL.md"
+  }
+}

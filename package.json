@@ -1,0 +1,37 @@
+{
+  "name": "dsh-spellcheck-ptbr",
+  "version": "1.0.0",
+  "description": "Brazilian Portuguese spell check for the DeepSeek Harness composer: wavy underline, right-click suggestions and one-click replacement, with no dependency on the Electron main process.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "spellcheck",
+    "portuguese",
+    "pt-br"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}

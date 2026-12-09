@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Composer spell checker",
+    "description": "Turns on the browser's native spell check, in Brazilian Portuguese, in the message composer and in any other text field, so accents and typos are underlined as you type.",
+    "detail": "docs/DETAIL.md"
+  }
+}
