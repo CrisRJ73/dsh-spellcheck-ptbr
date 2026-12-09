@@ -4,6 +4,14 @@
   "description": "Brazilian Portuguese spell check for the DeepSeek Harness composer: wavy underline, right-click suggestions and one-click replacement, with no dependency on the Electron main process.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CrisRJ73/dsh-spellcheck-ptbr.git"
+  },
+  "homepage": "https://github.com/CrisRJ73/dsh-spellcheck-ptbr#readme",
+  "bugs": {
+    "url": "https://github.com/CrisRJ73/dsh-spellcheck-ptbr/issues"
+  },
   "keywords": [
     "dsh",
     "deepseek-harness",

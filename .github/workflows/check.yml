@@ -1,0 +1,50 @@
+name: check
+
+# Verificação mínima: o bundle é JavaScript puro, sem build e sem dependências.
+# Se a sintaxe quebrar ou o manifesto deixar de ser JSON válido, isto falha antes de
+# alguém instalar uma versão quebrada.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Sintaxe das duas metades
+        run: |
+          node --check client.js
+          node --check index.js
+
+      - name: Manifesto e locales são JSON válido
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('locale/en.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('locale/pt-BR.json','utf8'))"
+
+      - name: Manifesto declara patch e cliente
+        run: |
+          node -e "
+            const p = JSON.parse(require('fs').readFileSync('package.json','utf8'));
+            if (!p.dsh || !p.dsh.bundle || !p.dsh.bundle.patch) throw new Error('sem dsh.bundle.patch');
+            if (!p.dsh.client || p.dsh.client.platform !== 'web') throw new Error('sem dsh.client web');
+            if (p.name !== 'dsh-spellcheck-ptbr') throw new Error('nome do pacote divergente');
+            if (p.private === true) throw new Error('pacote marcado como private');
+            console.log('manifesto ok');
+          "
+
+      - name: Bundle tem os arquivos que declara publicar
+        run: |
+          for f in index.js client.js cordis.patch.yml icon.svg README.md LICENSE; do
+            test -f "$f" || { echo "faltando: $f"; exit 1; }
+          done
+          echo "arquivos ok"

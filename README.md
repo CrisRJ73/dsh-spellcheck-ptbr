@@ -4,6 +4,8 @@ Brazilian Portuguese spell check for the [DeepSeek Harness](https://github.com/d
 
 Wavy underline under words that look wrong, **right-click** for suggestions, **click** to replace. No dependency on the Electron main process, no native spellcheck popup, no dictionary shipped inside the code.
 
+![wavy underline and the suggestion menu at the cursor](docs/preview.png)
+
 ## Why this exists
 
 DSH has no spell checker. The composer is a Lexical `contenteditable`, so the browser's native spell check *can* be enabled — but in practice the native suggestion popup does not replace the word, and it fights the application's own context menu. This plugin replaces that whole path instead of patching it:
