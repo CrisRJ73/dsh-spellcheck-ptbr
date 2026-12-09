@@ -1,0 +1,95 @@
+# Histórico
+
+Este projeto nasceu de um pedido simples — "queria corretor ortográfico no compositor" — e
+levou cinco versões porque cada tentativa revelou que a camada culpada era outra. O registro
+fica aqui porque as tentativas falhas valem mais que o código final.
+
+## 1.0.0 — 09/12/2026 — primeira versão publicável
+
+- Sublinhado próprio, desenhado em camada fixa a partir de `Range.getClientRects`, sem
+  tocar no DOM do Lexical.
+- Menu de contexto próprio com até seis sugestões; clique substitui a palavra.
+- Motor de sugestão: variante de acento (peso 8) + uma edição de distância (pesos 3/2/1),
+  ranqueado por frequência.
+- Lista de 50 mil palavras servida pelo Host em `/dsh-spellcheck/pt-br.txt.gz`, com cache
+  de um dia no navegador.
+- Só sublinha palavra que tem sugestão — nome próprio e termo técnico sem candidato ficam
+  limpos.
+- Metade de Host sem dependência de Electron; funciona no Desktop e em `dsh web`.
+
+## Linha do tempo das tentativas (o que cada uma ensinou)
+
+### v1.0 — ligar o corretor nativo do Chromium
+
+`spellcheck="true"` + `lang="pt-BR"` no `contenteditable`, e instalar o dicionário `pt-BR`
+do Chromium (`pt-br-3-0.bdic`, 3,9 MB) na pasta `Dictionaries` do app.
+
+**Resultado:** o sublinhado apareceu. O menu de sugestões, não.
+**Aprendizado:** o app já tinha `spellcheck.dictionaries: ["pt-BR"]` nas preferências, mas
+nunca havia baixado o `.bdic`. O arquivo veio de
+`redirector.gvt1.com/edgedl/chrome/dict/pt-br-3-0.bdic`.
+
+### v1.1 — menu nativo do Electron
+
+`webContents.on('context-menu')` montando `Menu.buildFromTemplate` com
+`params.dictionarySuggestions` e `webContents.replaceMisspelling()`.
+
+**Resultado:** nada aconteceu — e o pior, o menu da aplicação passou a não abrir, deixando o
+clique direito morto.
+**Aprendizado:** a metade de cliente já bloqueava o menu da aplicação enquanto a de Host
+ainda não estava ativa (Host só carrega em reinício). Daí o fail-safe das versões seguintes.
+
+### v1.2 — fail-safe entre as metades
+
+O Host injeta `window.__DSH_SPELLCHECK_HOST__ = true`; o cliente só bloqueia o menu da
+aplicação quando encontra essa flag. Sem Host, o clique direito volta ao normal.
+
+**Resultado:** o clique direito voltou ao normal, mas o menu continuava sendo o da aplicação.
+
+### v1.3 — dicionário por HTTP + menu próprio
+
+Rota `/dsh-spellcheck/pt-br.txt.gz` no Host, lista baixada no renderer, menu próprio com
+substituição via `execCommand('insertText')`.
+
+**Resultado:** funcionou. **Aprendizado:** `export const inject` precisa ser lista — a forma
+`{ required, optional }` deixa o plugin em `pending (waiting for services: required,
+optional)`. E a rota de diagnóstico provou `electron:false`: o Host não está no processo
+principal do Electron, então `replaceMisspelling` é inalcançável por plugin.
+
+### v1.4 — correção de acento em palavra "válida"
+
+A lista tem `voce` (7.917 ocorrências) e `você` (495.201). A primeira versão desistia da
+palavra conhecida; passou a aceitar a variante acentuada quando ela é 5x mais frequente.
+
+### v1.5 — tentativa de calar a caixa nativa no `mousedown`
+
+Desligar `spellcheck` por 650 ms no botão direito, para o Chromium não montar a caixa dele.
+
+**Resultado:** a caixa continuou. **Aprendizado:** ela não era do Chromium.
+
+### v2.0 — inverter o modelo
+
+Corretor do Chromium desligado de vez; sublinhado e menu passam a ser nossos.
+
+**Resultado:** ficou correto, mas a caixa branca continuava aparecendo junto.
+
+### v2.1 — instrumentar em vez de adivinhar
+
+Cliente passa a reportar ao Host o que vê no DOM
+(`/dsh-spellcheck/report/last`). O relatório devolveu `spellcheck:"false"`, `marks:1`,
+`options:6` — prova de que o corretor do Chromium estava fora e a caixa vinha de outro lugar.
+
+### v2.2 / 1.0.0 — achar o culpado
+
+`HKCU\Software\Microsoft\Input\Settings` com `EnableHwkbTextPrediction = 1`: a **previsão de
+texto do Windows**, que desenha candidatos ao lado do cursor e ignora a página inteira. Com
+ela desligada, sobrou apenas o menu do plugin.
+
+**Lição que virou seção do README:** quando a caixa aparece e o plugin está comprovadamente
+correto, o próximo lugar a olhar não é o app — é o sistema operacional.
+
+## Equivalência de versões
+
+A série local (`@local/dsh-spellcheck-composer` 1.0 a 2.2) e esta publicação (`1.0.0`) são
+o mesmo código, exceto por duas coisas: o nome do pacote e a remoção da sonda de diagnóstico
+que existia só para a investigação.

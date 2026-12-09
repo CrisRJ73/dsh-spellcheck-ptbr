@@ -1,54 +1,49 @@
-# Corretor ortográfico do compositor
+# Corretor ortográfico do compositor (pt-BR)
 
-Duas metades que resolvem um problema só: escrever em português no compositor do DSH sem
-caçar acento no teclado.
+Sublinhado ondulado nas palavras que o plugin sabe corrigir, menu de sugestões no botão
+direito e substituição com um clique — dentro do compositor do DSH e em qualquer outro campo
+de texto da interface.
 
-- **Metade de cliente** — liga o corretor nativo do Chromium no campo de texto e declara o
-  idioma `pt-BR`. É isso que faz a palavra errada ganhar sublinhado ondulado enquanto você
-  digita.
-- **Metade de Host** — monta o **menu de contexto nativo** com as sugestões do Chromium, de
-  modo que clicar na sugestão **substitui a palavra**. No Desktop, o menu de sugestões só
-  existe no processo principal: o renderer não tem `replaceMisspelling`.
+## Como funciona
 
-## Como usar
+O plugin é um bundle com duas metades:
 
-1. Escreva. A palavra errada fica sublinhada.
-2. **Clique com o botão direito** sobre ela.
-3. Escolha a sugestão — a palavra é trocada na hora.
-4. `Adicionar ao dicionário` silencia um termo que você usa sempre (nome de projeto, sigla).
+- **Host** (`index.js`) baixa uma lista de 50 mil palavras do português e a serve em
+  `/dsh-spellcheck/pt-br.txt.gz`, com cache de um dia no navegador;
+- **Cliente** (`client.js`) baixa essa lista uma vez, verifica o texto localmente, desenha o
+  sublinhado numa camada própria e monta o menu de contexto.
 
-O mesmo menu traz cortar, copiar, colar e selecionar tudo, para não perder nada do menu
-anterior.
-
-## No Desktop e no navegador
-
-| Onde | Corretor |
-|---|---|
-| App Desktop (Electron) | sublinhado + menu nativo com substituição |
-| `dsh web` aberto num navegador | sublinhado; o menu de contexto continua o da aplicação |
-
-O plugin não substitui o menu da aplicação no navegador: só no Electron, onde o menu nativo
-traz as sugestões de verdade.
+O corretor nativo do Chromium fica **desligado** (`spellcheck="false"`). Ele foi testado
+primeiro e não serve: a caixa de sugestões que ele desenha é do processo do navegador, não
+substitui a palavra e disputa o botão direito com o menu da aplicação.
 
 ## O que ele corrige
 
 - acento faltando, sobrando ou trocado — `voce`, `nao`, `tambem`;
-- letra trocada ou duplicada que não forma palavra — `mensgaem`, `auqi`;
-- palavra colada ou partida.
+- letra duplicada, trocada ou faltando — `mensgaem`, `auqi`;
+- palavra colada ou partida — `pqrque`.
 
 ## O que ele não corrige
 
-- gramática, concordância, crase e regência — exige motor gramatical, não dicionário;
-- erro que produz outra palavra válida (`casa`/`caso`);
-- termo técnico não dicionarizado: use *Adicionar ao dicionário*.
+- gramática, concordância, crase e regência;
+- erro que gera outra palavra válida (`casa` / `caso`);
+- termo que não está na lista — nomes próprios, siglas, jargão.
 
-## Requisito no Desktop
+Regra de projeto: **só é sublinhado o que tem sugestão**. Uma palavra desconhecida sem
+candidato plausível fica limpa, em vez de virar vermelho sem correção possível.
 
-O app precisa do dicionário `pt-BR` do Chromium em
-`%APPDATA%\<app>\Dictionaries\pt-BR.bdic`. Se o sublinhado não aparecer, é isso que falta:
-o arquivo pode ser obtido em `redirector.gvt1.com/edgedl/chrome/dict/pt-br-3-0.bdic`.
+## Limitação de plataforma que não é do plugin
 
-## Como desligar
+Se você vir **duas** caixas de sugestão, a segunda é a previsão de texto do Windows, que
+desenha candidatos ao lado do cursor e ignora a página. Desligue em **Configurações → Hora e
+idioma → Digitação → Mostrar sugestões de texto ao digitar em teclado físico**.
 
-Painel **Plugins** → desligar *Corretor ortográfico do compositor*. O campo volta ao estado
-original, sem o plugin, e o menu da aplicação volta a abrir normalmente.
+## Privacidade
+
+Nada do que você digita sai da máquina. A lista é baixada uma vez de um repositório público;
+a verificação acontece dentro da página.
+
+## Desligar
+
+**Plug-ins** → desligar *Corretor ortográfico do compositor*. A camada de sublinhado, o menu
+e os listeners são desfeitos; o campo e o menu da aplicação voltam ao estado original.

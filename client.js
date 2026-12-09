@@ -1,25 +1,48 @@
-// Corretor ortografico do compositor.
+// =====================================================================================
+// dsh-spellcheck-ptbr — metade de CLIENTE (roda no navegador/renderer)
+// =====================================================================================
 //
-// Duas camadas, nesta ordem:
+// O que este arquivo faz, em uma frase: sublinha as palavras que ele sabe corrigir e, no
+// botão direito, abre um menu próprio cujas opções substituem a palavra clicada.
 //
-//   1. NATIVA (Desktop com Electron no Host): liga o spellcheck do Chromium e deixa o menu
-//      nativo do processo principal cuidar das sugestoes. Detectada por
-//      window.__DSH_SPELLCHECK_HOST__.
-//   2. PROPRIA (sem Electron): baixa a lista de palavras servida pelo Host em
-//      /dsh-spellcheck/pt-br.txt.gz e monta o proprio menu de contexto â€” sugestoes que
-//      substituem a palavra clicada.
+// POR QUE NÃO USAR O CORRETOR DO NAVEGADOR
+// ----------------------------------------
+// O compositor do DSH é um `contenteditable` (Lexical). O Chromium consegue verificar
+// ortografia nele, e chega a desenhar o sublinhado — mas a caixa de sugestões do Chromium
+// NÃO substitui a palavra: ela é desenhada pelo processo do navegador, fora do DOM, e o
+// clique não tem para onde ir. Além disso ela disputa o mesmo botão direito com o menu da
+// aplicação. Testamos esse caminho a fundo: o atributo `spellcheck="true"` foi ligado, o
+// dicionário pt-BR foi instalado na pasta do app, e o resultado continuou sendo uma caixa
+// inerte. Por isso o plugin desliga o corretor nativo e faz o trabalho sozinho.
 //
-// Se nenhuma das duas estiver disponivel, o plugin nao intercepta nada: o menu da aplicacao
-// continua exatamente como era.
+// FLUXO
+// -----
+//   1. o Host (index.js) baixa uma lista de 50 mil palavras e serve em
+//      /dsh-spellcheck/pt-br.txt.gz;
+//   2. este módulo baixa a lista UMA vez e monta dois índices em memória:
+//        WORDS  — palavra -> frequência (para saber o que é palavra válida)
+//        FOLDED — palavra sem acento -> variantes (para achar "você" a partir de "voce")
+//   3. a cada pausa na digitação (~280 ms) uma camada invisível desenha a linha ondulada
+//      embaixo das palavras reprovadas que TENHAM sugestão;
+//   4. no botão direito sobre uma palavra reprovada, um menu é aberto no cursor;
+//   5. ao clicar numa opção, o texto é substituído e o sublinhado é recalculado.
+//
+// DECISÃO DE PROJETO: só sublinhamos o que sabemos corrigir. Nome próprio, sigla e termo
+// técnico que o dicionário não conhece e para o qual não há candidato ficam limpos. É o
+// oposto do corretor tradicional, que pinta tudo de vermelho e não oferece saída.
+//
+// Nada aqui depende de Electron; o mesmo código roda no app Desktop e em `dsh web`.
 
 window.__ModuleLoader__.load({
   id: 'dsh-spellcheck-ptbr',
   factory() {
     const LANG = 'pt-BR';
-    const WORDS_URL = '/dsh-spellcheck/pt-br.txt.gz';
-    const MAX_SUGGESTIONS = 6;
+    const WORDS_URL = '/dsh-spellcheck/pt-br.txt.gz'; // rota servida pela metade de Host
+    const MAX_SUGGESTIONS = 6; // mais que isso o menu fica maior que o interesse
     const IS_ELECTRON = /Electron\/\d/.test(navigator.userAgent || '');
 
+    // Campos em que o plugin atua. `contenteditable` cobre o compositor (Lexical) e
+    // textarea/input cobrem os campos simples da interface.
     const EDITABLE_SELECTOR = [
       '[contenteditable=""]',
       '[contenteditable="true"]',
@@ -32,8 +55,19 @@ window.__ModuleLoader__.load({
 
     // ---------------------------------------------------------------- dicionario
 
-    const WORDS = new Map(); // palavra -> frequencia
-    const FOLDED = new Map(); // palavra sem acento -> [palavras] (top por frequencia)
+    // -------------------------------------------------------------------------------
+    // ÍNDICES DO DICIONÁRIO
+    // -------------------------------------------------------------------------------
+    // WORDS  — a lista de frequência do português (50 mil formas, incluindo plurais e
+    //          conjugações, porque é derivada de legenda, não de dicionário formal).
+    //          Mapa palavra -> frequência. Serve só para responder "isto é palavra?".
+    // FOLDED — a mesma lista sem acentos. É o que permite corrigir o erro mais comum de
+    //          quem digita em teclado que não é ABNT2: a palavra certa existe, só falta
+    //          o acento. "voce" e "você" caem no mesmo balde.
+    // ALPHABET — as letras que aparecem na lista; o gerador de candidatos usa só elas,
+    //          o que reduz o espaço de busca e evita sugerir coisa que não existe.
+    const WORDS = new Map(); // palavra -> frequência
+    const FOLDED = new Map(); // palavra sem acento -> [até 4 variantes]
     const ALPHABET = new Set();
     let dictReady = false;
 
@@ -72,6 +106,23 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // -------------------------------------------------------------------------------
+    // MOTOR DE SUGESTÃO
+    // -------------------------------------------------------------------------------
+    // Duas famílias de candidato, nesta ordem de confiança:
+    //
+    //   1. VARIANTE DE ACENTO (peso 8) — a mesma palavra com outro acento. Vale inclusive
+    //      quando a forma sem acento está na lista: "voce" aparece na lista de legendas
+    //      (frequência 7.917), mas "você" aparece 495.201 vezes. A regra é aceitar a
+    //      variante acentuada quando ela é pelo menos 5x mais frequente — assim não
+    //      sugerimos acento para palavra que já está certa.
+    //
+    //   2. UMA EDIÇÃO DE DISTÂNCIA (pesos 3/2/1) — letra removida, trocada, substituída ou
+    //      inserida. É a correção clássica de erro de digitação e cobre "mensgaem",
+    //      "auqi", "tete". Só roda para palavra DESCONHECIDA: aplicar isso a palavra
+    //      válida encheria o menu de lixo ("casa" -> "caso", "causa").
+    //
+    // O ranking final é frequência x peso, cortado em MAX_SUGGESTIONS.
     function suggestionsFor(word) {
       const lower = word.toLowerCase();
       if (!dictReady || lower.length < 2) return [];
@@ -187,6 +238,18 @@ window.__ModuleLoader__.load({
 
     // ---------------------------------------------------------------- substituicao
 
+    // -------------------------------------------------------------------------------
+    // SUBSTITUIÇÃO DO TEXTO
+    // -------------------------------------------------------------------------------
+    // No compositor (Lexical) a substituição passa por `execCommand('insertText')` com a
+    // seleção posta sobre a palavra: isso dispara `beforeinput`/`input`, que o editor
+    // interpreta como digitação normal e reconcilia o estado interno dele.
+    //
+    // Se o comando falhar (editor rejeitou, seleção inválida), o plano B é editar o nó de
+    // texto direto. O Lexical observa mutações externas e reconcilia — pode gerar um passo
+    // de histórico estranho, mas não corrompe o documento.
+    //
+    // Em textarea/input a via é outra: `setRangeText`, que preserva o cursor.
     function replaceRange(editable, range, replacement) {
       try {
         if (editable.tagName === 'TEXTAREA' || editable.tagName === 'INPUT') {
@@ -234,6 +297,14 @@ window.__ModuleLoader__.load({
 
     // ---------------------------------------------------------------- menu proprio
 
+    // -------------------------------------------------------------------------------
+    // MENU DE CONTEXTO PRÓPRIO
+    // -------------------------------------------------------------------------------
+    // Não usamos o serviço de menu da aplicação por dois motivos: (a) o alvo dele é uma
+    // família tipada de contexto, que não cobre "palavra sob o cursor dentro do editor";
+    // (b) queremos o menu colado no ponteiro, com uma responsabilidade só — trocar a
+    // palavra. O menu é um nó solto em `document.body`, posicionado em coordenadas de
+    // viewport, com fechamento por clique fora, Escape, rolagem e remoção do plugin.
     function createMenu(labels) {
       let root = null;
       let cleanup = null;
@@ -305,6 +376,11 @@ window.__ModuleLoader__.load({
 
     return {
       apply(ctx) {
+        // Duas metades do mesmo recurso, registradas juntas:
+        //   1. o sublinhado (camada visual);
+        //   2. o menu (interação de botão direito).
+        // Tudo que é registrado aqui devolve função de limpeza: desligar o plugin no
+        // painel Plugins desfaz listeners, observador, camada e menu sem deixar resíduo.
         const pt = /^pt/i.test(navigator.language || '');
         const labels = pt
           ? { noSuggestions: 'Nenhuma sugestÃ£o' }
@@ -323,6 +399,22 @@ window.__ModuleLoader__.load({
           + "width='6' height='3'><path d='M0 2 Q1.5 0.4 3 2 T6 2' fill='none' "
           + "stroke='%23e5484d' stroke-width='1'/></svg>\") repeat-x";
 
+        // ---------------------------------------------------------------------------
+        // SUBLINHADO PRÓPRIO
+        // ---------------------------------------------------------------------------
+        // Camada fixa, transparente a cliques, sobre a página inteira. Para cada palavra
+        // reprovada pedimos as posições reais do texto ao navegador (`Range.getClientRects`)
+        // e desenhamos um traço ondulado (SVG em data URI) logo abaixo de cada pedaço —
+        // uma palavra que quebra de linha gera dois ou três traços e fica certo.
+        //
+        // Detalhes que importam:
+        //  - não tocamos no DOM do Lexical; só lemos. Nada de embrulhar texto em <span>,
+        //    que quebraria o editor;
+        //  - o desenho é refeito ~280 ms depois da última tecla, e também em rolagem e
+        //    redimensionamento (as coordenadas são de viewport, envelhecem rápido);
+        //  - há um orçamento de 80 palavras por passada: um texto enorme com muitos termos
+        //    desconhecidos não pode travar a digitação;
+        //  - cache por palavra evita recalcular o mesmo erro a cada tecla.
         function createUnderliner() {
           let layer = null;
           let timer = null;

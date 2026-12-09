@@ -1,17 +1,30 @@
-// Metade de Host do corretor.
+// =====================================================================================
+// dsh-spellcheck-ptbr — metade de HOST (roda no processo do Host do DSH, junto do app)
+// =====================================================================================
 //
-// Duas responsabilidades:
+// O que este arquivo faz: baixa (uma vez) a lista de frequência do português e a serve
+// por HTTP para a metade de cliente, em /dsh-spellcheck/pt-br.txt.gz.
 //
-// 1. MENU NATIVO (quando existe Electron de verdade no processo):
-//    no Desktop, as sugestoes ortograficas vem de `params.dictionarySuggestions` e a
-//    substituicao de `webContents.replaceMisspelling()` — so o processo principal tem isso.
+// POR QUE UM SERVIDOR DE DICIONÁRIO, E NÃO UM DICIONÁRIO EMBUTIDO
+// ---------------------------------------------------------------
+// A metade de cliente roda no navegador e não lê arquivos do disco. Duas saídas seriam
+// possíveis: (a) embutir 650 KB de lista dentro do JavaScript — o bundle ficaria enorme e
+// cada atualização exigiria republicar; (b) servir a lista por HTTP, com cache. Escolhemos
+// (b): o cliente baixa uma vez, o navegador guarda por um dia, e trocar a fonte de palavras
+// vira uma linha.
 //
-// 2. DICIONARIO POR HTTP (sempre):
-//    serve a lista de palavras em `/dsh-spellcheck/pt-br.txt.gz`. O renderer usa essa lista
-//    para montar o proprio menu quando a via nativa nao existe. E o caminho que funciona
-//    independente de o Host estar no processo principal ou num processo separado.
+// POR QUE NÃO EXISTE MAIS MENU NATIVO AQUI
+// ----------------------------------------
+// A primeira versão tentava usar o menu nativo do Electron (`params.dictionarySuggestions`
+// + `webContents.replaceMisspelling`), que é o caminho canônico no Desktop. Descobrimos,
+// medindo, que o Host do DSH Desktop NÃO roda no processo principal do Electron: a rota de
+// diagnóstico responde `electron:false`. Ou seja, `require('electron')` falha e aquele
+// caminho é inalcançável por plugin. O código dele ficou aqui, atrás de uma checagem, para
+// o dia em que o Host passar a viver no processo principal — mas quem faz o trabalho hoje é
+// o menu próprio do cliente.
 //
-// Nada aqui derruba o app: qualquer falha vira ausencia de recurso, nao erro.
+// REGRA DE OURO DESTE ARQUIVO: nada aqui pode derrubar o app. Toda falha (sem rede, sem
+// serviço de webServer, sem Electron) vira ausência de recurso, nunca exceção que sobe.
 
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -23,9 +36,10 @@ import { promisify } from 'node:util';
 
 const gzip = promisify(zlib.gzip);
 
-// `webServer` e a unica dependencia de servico: sem ela nao ha rota do dicionario.
-// Forma em lista: o Cordis le um objeto `inject` como mapa de nomes, nao como
-// { required, optional }.
+// Dependência de serviço declarada ao Cordis. Precisa ser LISTA: a forma
+// `{ required: [...], optional: [...] }` é interpretada pelo Cordis como um mapa de nomes
+// de serviço, e o plugin fica eternamente "pending (waiting for services: required, optional)".
+// Sem `webServer` não há rota — e sem rota o cliente não recebe a lista.
 export const inject = ['webServer'];
 
 const WORDS_URL =
@@ -39,6 +53,10 @@ function logBeacon(payload) {
   fs.writeFile(file, JSON.stringify(payload, null, 2), 'utf8').catch(() => {});
 }
 
+// Resolve a lista de palavras, nesta ordem: variável de ambiente (útil para quem quer
+// fixar uma versão ou trabalhar offline), cache local, download. O cache fica em
+// ~/.dsh/spellcheck/pt-50k.txt, então o download acontece uma vez por máquina.
+// O tamanho mínimo é uma trava simples contra arquivo truncado por download interrompido.
 async function ensureWordsFile() {
   const override = process.env.DSH_SPELLCHECK_WORDS_FILE;
   if (override) {
@@ -134,6 +152,15 @@ function attachWindow(electron, win, labels) {
   });
 }
 
+// Registra as rotas do dicionário e do diagnóstico.
+//
+// A API de rota do Host aceita `{ path, handler }` ou `{ path, resource }`; `resource`
+// recebe um `Request` e devolve um `Response` (padrão Fetch). Tentamos `exact` e `prefix`
+// para a mesma rota porque o formato exato varia entre versões — a segunda tentativa falha
+// em silêncio se a primeira já registrou o caminho (rota duplicada lança).
+//
+// O dicionário vai comprimido em gzip (~200 KB em vez de 650 KB) com `content-encoding`,
+// então o próprio navegador descomprime ao receber; o cliente vê texto puro.
 function registerRoutes(ctx, state) {
   const server = ctx && ctx.webServer;
   if (!server || typeof server.register !== 'function') return null;
@@ -193,6 +220,10 @@ function registerRoutes(ctx, state) {
   return () => { for (const dispose of disposers) { try { dispose(); } catch { /* ignorar */ } } };
 }
 
+// Ativação: registra o menu nativo (quando possível) e as rotas HTTP (sempre), depois
+// dispara a preparação da lista em segundo plano. A ativação NÃO espera o download: se a
+// rede demorar, o app abre normalmente e o cliente simplesmente ainda não tem dicionário —
+// nesse intervalo ele não intercepta nada e a interface se comporta como antes do plugin.
 export function apply(ctx) {
   const state = { electron: false, words: 'loading', wordsBytes: 0, wordsBuffer: null, routes: 0 };
 
