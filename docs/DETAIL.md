@@ -47,3 +47,33 @@ a verificação acontece dentro da página.
 
 **Plug-ins** → desligar *Corretor ortográfico do compositor*. A camada de sublinhado, o menu
 e os listeners são desfeitos; o campo e o menu da aplicação voltam ao estado original.
+
+## Dicionário pessoal e resgate de pontuação (1.1.x / 1.2.0)
+
+Três mecanismos, todos no cliente, cada um com uma razão medida:
+
+**1. Dicionário pessoal.** A lista de 50 mil palavras é uma amostra de legenda, não um
+dicionário formal: `imobilização` não está nela. O item "Adicionar ao dicionário" guarda a
+palavra em `localStorage` (resposta imediata) e em `~/.dsh/spellcheck/aprendidas.txt` (via
+rotas do Host: `GET /dsh-spellcheck/aprendidas`, `POST /dsh-spellcheck/aprender?w=`). O Host é
+opcional — sem ele, o recurso continua valendo só no navegador.
+
+**2. A palavra aprendida vira sugestão.** Índice sem acento próprio (`LEARNED_FOLDED`) para
+achar a forma acentuada quando o texto vem sem acento, mais uma regra de prefixo (≥ 60%) que
+cobre erros de 2–3 letras no fim — fora do alcance do motor de uma edição. Palavra já aceita
+**não** recebe sugestão: `suggestionsFor()` consulta o dicionário antes de tudo.
+
+**3. Pontuação no lugar de letra.** `descri;oes` → `descrições`. O `;` não é caractere de
+palavra, então o tokenizador corta e o plugin vê `descri` e `oes`. A reconstrução tenta cada
+letra do alfabeto na posição da pontuação (antes **ou** depois do token) e resolve a forma
+correta pelo balde sem acento — porque esse erro específico tem duas falhas ao mesmo tempo
+(`;` por `ç`, e falta o `ã`). Só oferece quando existe palavra na lista; dois-pontos legítimos
+são testados e não geram falso positivo.
+
+**Diagnóstico:** `window.__dshSpellcheck` com `aprendidas()`, `conhecida(p)` e `sugestoes(p)`.
+Existe para responder "a palavra entrou?" sem deduzir pelo menu — a primeira dúvida real do
+usuário foi justamente essa.
+
+**Não implementado, por decisão:** submeter a palavra duvidosa ao modelo como item extra de
+menu. Cobre neologismo e nome próprio, mas gasta uma requisição por palavra e envia o texto
+para fora; a premissa atual do plugin é que nada sai da máquina.
