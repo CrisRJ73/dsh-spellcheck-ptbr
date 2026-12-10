@@ -46,6 +46,24 @@ const WORDS_URL =
   'https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/pt/pt_50k.txt';
 const ROUTE_PING = '/dsh-spellcheck/ping';
 const ROUTE_WORDS = '/dsh-spellcheck/pt-br.txt.gz';
+// Dicionário pessoal: palavras que o usuário aceitou ("adicionar ao dicionário").
+// Fica em arquivo, não no navegador, para sobreviver a limpeza de cache e valer em
+// qualquer perfil. A lista de frequência continua sendo a base; esta é a camada por cima.
+const ROUTE_LEARNED = '/dsh-spellcheck/aprendidas';
+const ROUTE_LEARN = '/dsh-spellcheck/aprender';
+
+function learnedPath() {
+  return path.join(os.homedir(), '.dsh', 'spellcheck', 'aprendidas.txt');
+}
+
+// Aceita letras (com acento), apóstrofo e hífen; recusa o resto. Sem isso, uma chamada
+// malformada gravaria lixo no dicionário pessoal e o erro ficaria invisível.
+function normalizarPalavra(valor) {
+  const palavra = String(valor || '').trim();
+  if (palavra.length < 2 || palavra.length > 40) return null;
+  if (!/^[\p{L}][\p{L}'’-]*$/u.test(palavra)) return null;
+  return palavra;
+}
 
 function logBeacon(payload) {
   // Deixa rastro para diagnostico sem depender do log do app.
@@ -167,6 +185,34 @@ function registerRoutes(ctx, state) {
 
   const disposers = [];
 
+  const json = (dados, status = 200) => new Response(JSON.stringify(dados), {
+    status, headers: { 'content-type': 'application/json; charset=utf-8' },
+  });
+
+  // Grava a palavra no dicionário pessoal. Responde na hora e só depois toca o disco:
+  // a interface não pode esperar I/O para aceitar a palavra, e um disco cheio não deve
+  // transformar "adicionar" em erro visível.
+  const aprender = (request, estado) => {
+    let bruta = '';
+    try {
+      bruta = new URL(request.url, 'http://127.0.0.1').searchParams.get('w') || '';
+    } catch { /* url estranha: cai no invalido */ }
+
+    const palavra = normalizarPalavra(bruta);
+    if (!palavra) return json({ ok: false, erro: 'palavra invalida' }, 400);
+
+    const lista = estado.learned || [];
+    const chave = palavra.toLowerCase();
+    if (!lista.some((w) => w.toLowerCase() === chave)) {
+      lista.push(palavra);
+      estado.learned = lista;
+      fs.mkdir(path.dirname(learnedPath()), { recursive: true })
+        .then(() => fs.appendFile(learnedPath(), palavra + '\n', 'utf8'))
+        .catch(() => {});
+    }
+    return json({ ok: true, total: lista.length });
+  };
+
   const ping = () =>
     new Response(JSON.stringify({
       ok: true,
@@ -192,6 +238,9 @@ function registerRoutes(ctx, state) {
   const attempts = [
     { path: ROUTE_PING, exact: true, resource: ping },
     { path: ROUTE_PING, prefix: true, resource: ping },
+    { path: ROUTE_LEARNED, exact: true, resource: () => json({ words: state.learned || [] }) },
+    { path: ROUTE_LEARN, exact: true, resource: (request) => aprender(request, state) },
+    { path: ROUTE_LEARN, prefix: true, resource: (request) => aprender(request, state) },
     { path: '/dsh-spellcheck/report', exact: true, resource: (request) => {
       try {
         const url = new URL(request.url, 'http://127.0.0.1');
@@ -225,7 +274,17 @@ function registerRoutes(ctx, state) {
 // rede demorar, o app abre normalmente e o cliente simplesmente ainda não tem dicionário —
 // nesse intervalo ele não intercepta nada e a interface se comporta como antes do plugin.
 export function apply(ctx) {
-  const state = { electron: false, words: 'loading', wordsBytes: 0, wordsBuffer: null, routes: 0 };
+  const state = {
+    electron: false, words: 'loading', wordsBytes: 0, wordsBuffer: null, routes: 0,
+    learned: [],
+  };
+
+  // Carrega o dicionário pessoal em memoria (uma vez). Se o arquivo nao existir, comeca vazio.
+  fs.readFile(learnedPath(), 'utf8')
+    .then((texto) => {
+      state.learned = texto.split('\n').map((linha) => linha.trim()).filter(Boolean);
+    })
+    .catch(() => { /* primeira execucao: sem arquivo */ });
 
   // --- menu nativo, se este processo for o Electron ---
   const disposeMenu = (() => {

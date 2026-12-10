@@ -4,6 +4,30 @@ Este projeto nasceu de um pedido simples — "queria corretor ortográfico no co
 levou cinco versões porque cada tentativa revelou que a camada culpada era outra. O registro
 fica aqui porque as tentativas falhas valem mais que o código final.
 
+## 1.1.0 — 10/12/2026 — dicionário pessoal
+
+O corretor só sabia dizer "não conheço esta palavra". Quando a lista de frequência não cobria
+o termo, a única saída era conviver com o sublinhado ou trocar por uma palavra errada.
+
+- **"Adicionar ao dicionário"** no menu de contexto, com o termo entre aspas para não haver
+  dúvida sobre o que está sendo aceito. Se a palavra já foi aceita, o item vira
+  **"Remover do dicionário"** — aceitar por engano tem volta.
+- O item aparece **sempre**, inclusive quando não há sugestão nenhuma. Era exatamente esse o
+  caso sem saída: `imobilização` recebia só `mobilização` (a raiz) e o usuário ficava sem
+  opção de manter o próprio texto.
+- Duas camadas de persistência: `localStorage` (resposta imediata, funciona sem Host) e
+  arquivo `~/.dsh/spellcheck/aprendidas.txt` (sobrevive a limpeza de cache e vale em qualquer
+  perfil). O Host é opcional — sem as rotas, tudo continua funcionando no navegador.
+- Rotas novas: `GET /dsh-spellcheck/aprendidas` (lista) e `POST /dsh-spellcheck/aprender?w=`
+  (grava). Entrada validada por expressão regular: 2 a 40 caracteres, letras, apóstrofo e
+  hífen; o resto é recusado com 400 — uma chamada malformada não pode encher o dicionário de
+  lixo invisível.
+- O cache do sublinhado é invalidado só para a palavra mexida, então a linha desaparece na
+  hora, sem recarregar a página.
+
+Testado pela metade de Host com `ctx.webServer` falso: lista vazia, inclusão, duplicata
+(não duplica), quatro entradas inválidas recusadas e gravação em disco com acento intacto.
+
 ## 1.0.0 — 09/12/2026 — primeira versão publicável
 
 - Sublinhado próprio, desenhado em camada fixa a partir de `Range.getClientRects`, sem

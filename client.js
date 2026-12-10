@@ -71,6 +71,78 @@ window.__ModuleLoader__.load({
     const ALPHABET = new Set();
     let dictReady = false;
 
+    // -------------------------------------------------------------------------------
+    // DICIONÁRIO PESSOAL
+    // -------------------------------------------------------------------------------
+    // Existe porque a lista de frequência não cobre tudo: "imobilização" recebia apenas
+    // "mobilização" como sugestão e um termo legítimo ficava eternamente sublinhado, sem
+    // saída. Agora a palavra aceita entra num conjunto que vale como "conhecida".
+    //
+    // Duas camadas: localStorage (resposta imediata, funciona sem Host) e arquivo do Host
+    // (sobrevive a limpeza de cache do navegador e vale em qualquer perfil). O Host é
+    // opcional — se a rota não existir, tudo continua funcionando só no navegador.
+    const LEARNED_KEY = 'dsh-spellcheck-aprendidas';
+    const ROTA_LISTA = '/dsh-spellcheck/aprendidas';
+    const ROTA_APRENDER = '/dsh-spellcheck/aprender';
+    const LEARNED = new Set();
+
+    function carregarAprendidas() {
+      try {
+        const bruto = window.localStorage.getItem(LEARNED_KEY);
+        if (!bruto) return;
+        for (const palavra of JSON.parse(bruto)) {
+          if (typeof palavra === 'string' && palavra) LEARNED.add(palavra.toLowerCase());
+        }
+      } catch { /* localStorage bloqueado: segue sem camada local */ }
+    }
+
+    function salvarAprendidas() {
+      try {
+        window.localStorage.setItem(LEARNED_KEY, JSON.stringify([...LEARNED]));
+      } catch { /* cota estourada ou bloqueio: ignora */ }
+    }
+
+    // Fonte única da verdade sobre "esta palavra está correta?".
+    function isKnown(palavra) {
+      const chave = String(palavra || '').toLowerCase();
+      return WORDS.has(chave) || LEARNED.has(chave);
+    }
+
+    function aprender(palavra) {
+      LEARNED.add(palavra.toLowerCase());
+      salvarAprendidas();
+      try {
+        fetch(ROTA_APRENDER + '?w=' + encodeURIComponent(palavra), { method: 'POST' })
+          .catch(() => { /* Host sem rota: fica só no navegador */ });
+      } catch { /* idem */ }
+    }
+
+    function esquecer(palavra) {
+      LEARNED.delete(palavra.toLowerCase());
+      salvarAprendidas();
+    }
+
+    // Traz o que já foi aprendido em outra sessão/perfil e mescla com o local.
+    function sincronizarAprendidas() {
+      try {
+        fetch(ROTA_LISTA)
+          .then((resposta) => (resposta.ok ? resposta.json() : null))
+          .then((dados) => {
+            const palavras = dados && Array.isArray(dados.words) ? dados.words : [];
+            let mudou = false;
+            for (const palavra of palavras) {
+              if (typeof palavra !== 'string' || !palavra) continue;
+              const chave = palavra.toLowerCase();
+              if (!LEARNED.has(chave)) { LEARNED.add(chave); mudou = true; }
+            }
+            if (mudou) salvarAprendidas();
+          })
+          .catch(() => {});
+      } catch { /* sem Host: ignora */ }
+    }
+
+    carregarAprendidas();
+
     function fold(word) {
       return word.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     }
@@ -438,10 +510,16 @@ window.__ModuleLoader__.load({
           function cachedSuggestions(word) {
             const key = word.toLowerCase();
             if (cache.has(key)) return cache.get(key);
-            const value = WORDS.has(key) ? [] : suggestionsFor(word);
+            const value = isKnown(key) ? [] : suggestionsFor(word);
             if (cache.size > 4000) cache = new Map();
             cache.set(key, value);
             return value;
+          }
+
+          // Depois de aceitar/remover uma palavra, o cache guardaria a decisão antiga e o
+          // sublinhado continuaria na tela. Esta função derruba só a entrada afetada.
+          function invalidar(palavra) {
+            cache.delete(String(palavra || '').toLowerCase());
           }
 
           function draw(editable) {
@@ -462,7 +540,7 @@ window.__ModuleLoader__.load({
               let match;
               while ((match = regex.exec(text)) && budget > 0) {
                 const word = match[0];
-                if (WORDS.has(word.toLowerCase())) continue;
+                if (isKnown(word)) continue;
                 const options = cachedSuggestions(word);
                 if (!options.length) continue;
                 budget -= 1;
@@ -498,7 +576,7 @@ window.__ModuleLoader__.load({
             cache = new Map();
           }
 
-          return { refreshNow, schedule, dispose, count: () => lastCount };
+          return { refreshNow, schedule, dispose, invalidar, count: () => lastCount };
         }
 
         function onContextMenu(event) {
@@ -518,19 +596,41 @@ window.__ModuleLoader__.load({
           if (!found || found.word.length < 2) return;
 
           const options = suggestionsFor(found.word);
-          if (!options.length) {
-            report({
-              ev: 'ctx-sem-sugestao', v: '2.1.0', word: found.word,
-              dict: dictReady, words: WORDS.size,
-              spellcheck: editable.getAttribute('spellcheck'),
-              marks: underlinerRef ? underlinerRef.count() : -1,
+          const jaAprendida = LEARNED.has(found.word.toLowerCase());
+
+          // A opção de dicionário existe SEMPRE — inclusive quando não há sugestão nenhuma.
+          // É justamente o caso que motivou o recurso: a lista só oferecia a raiz da palavra
+          // ("mobilização" para "imobilização"), e o usuário ficava sem saída.
+          const itens = options.map((option) => ({
+            label: option,
+            run: () => {
+              replaceRange(editable, found.range, option);
+              if (underlinerRef) underlinerRef.schedule();
+            },
+          }));
+
+          itens.push(jaAprendida
+            ? {
+              label: `Remover "${found.word}" do dicionário`,
+              run: () => {
+                esquecer(found.word);
+                if (underlinerRef) { underlinerRef.invalidar(found.word); underlinerRef.schedule(); }
+                report({ ev: 'esquecer', v: '2.2.0', word: found.word, total: LEARNED.size });
+              },
+            }
+            : {
+              label: `Adicionar "${found.word}" ao dicionário`,
+              run: () => {
+                aprender(found.word);
+                if (underlinerRef) { underlinerRef.invalidar(found.word); underlinerRef.schedule(); }
+                report({ ev: 'aprender', v: '2.2.0', word: found.word, total: LEARNED.size });
+              },
             });
-            return;
-          }
 
           report({
-            ev: 'ctx', v: '2.1.0', word: found.word, options: options.length,
-            dict: dictReady, words: WORDS.size,
+            ev: options.length ? 'ctx' : 'ctx-sem-sugestao', word: found.word,
+            v: '2.2.0', options: options.length,
+            dict: dictReady, words: WORDS.size, learned: LEARNED.size,
             spellcheck: editable.getAttribute('spellcheck'),
             editableTag: editable.tagName, isCE: editable.isContentEditable,
             marks: underlinerRef ? underlinerRef.count() : -1,
@@ -540,17 +640,7 @@ window.__ModuleLoader__.load({
           event.preventDefault();
           event.stopPropagation();
 
-          menu.open(
-            options.map((option) => ({
-              label: option,
-              run: () => {
-                replaceRange(editable, found.range, option);
-                if (underlinerRef) underlinerRef.schedule();
-              },
-            })),
-            event.clientX,
-            event.clientY,
-          );
+          menu.open(itens, event.clientX, event.clientY);
 
         }
 
@@ -594,9 +684,11 @@ window.__ModuleLoader__.load({
 
           onActiveChanged();
           loadDictionary().then(() => {
+            sincronizarAprendidas();
             underliner.refreshNow();
             report({
-              ev: 'load', v: '2.1.0', dict: dictReady, words: WORDS.size,
+              ev: 'load', v: '2.2.0', dict: dictReady, words: WORDS.size,
+              learned: LEARNED.size,
               marks: underliner.count(), ua: navigator.userAgent.slice(0, 120),
             });
           });
