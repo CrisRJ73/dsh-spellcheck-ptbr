@@ -162,6 +162,44 @@ window.__ModuleLoader__.load({
 
     carregarAprendidas();
 
+    // Confirmação visual: sem ela, clicar em "Adicionar" não produz nenhum sinal e o
+    // usuário não tem como saber se funcionou — foi exatamente a dúvida que apareceu no
+    // primeiro teste real.
+    let avisoTimer = null;
+    function avisar(texto) {
+      try {
+        let caixa = document.getElementById('dsh-spellcheck-aviso');
+        if (!caixa) {
+          caixa = document.createElement('div');
+          caixa.id = 'dsh-spellcheck-aviso';
+          caixa.setAttribute('role', 'status');
+          caixa.style.cssText = [
+            'position:fixed', 'right:16px', 'bottom:16px', 'z-index:2147483000',
+            'max-width:320px', 'padding:10px 14px', 'border-radius:8px',
+            'background:rgba(30,30,34,.96)', 'color:#f2f2f4', 'font:13px/1.35 system-ui,sans-serif',
+            'box-shadow:0 6px 24px rgba(0,0,0,.35)', 'pointer-events:none',
+            'opacity:0', 'transition:opacity .18s ease', 'border:1px solid rgba(255,255,255,.12)',
+          ].join(';');
+          document.body.appendChild(caixa);
+        }
+        caixa.textContent = texto;
+        caixa.style.opacity = '1';
+        if (avisoTimer) clearTimeout(avisoTimer);
+        avisoTimer = setTimeout(() => { if (caixa) caixa.style.opacity = '0'; }, 2200);
+      } catch { /* interface indisponivel: segue sem aviso */ }
+    }
+
+    // Diagnóstico acessível pelo console do app: permite responder "a palavra entrou no
+    // dicionário?" sem adivinhação. Somente leitura.
+    try {
+      window.__dshSpellcheck = {
+        versao: '1.1.1',
+        aprendidas: () => [...LEARNED],
+        conhecida: (palavra) => isKnown(palavra),
+        sugestoes: (palavra) => suggestionsFor(palavra),
+      };
+    } catch { /* ambiente sem window */ }
+
     function fold(word) {
       return word.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     }
@@ -654,6 +692,7 @@ window.__ModuleLoader__.load({
               label: `Remover "${found.word}" do dicionário`,
               run: () => {
                 esquecer(found.word);
+                avisar(`"${found.word}" removida do dicionário`);
                 if (underlinerRef) { underlinerRef.invalidar(found.word); underlinerRef.schedule(); }
                 report({ ev: 'esquecer', v: '2.2.0', word: found.word, total: LEARNED.size });
               },
@@ -662,6 +701,7 @@ window.__ModuleLoader__.load({
               label: `Adicionar "${found.word}" ao dicionário`,
               run: () => {
                 aprender(found.word);
+                avisar(`"${found.word}" adicionada — agora ela corrige os próprios erros`);
                 if (underlinerRef) { underlinerRef.invalidar(found.word); underlinerRef.schedule(); }
                 report({ ev: 'aprender', v: '2.2.0', word: found.word, total: LEARNED.size });
               },

@@ -141,3 +141,16 @@ correto, o próximo lugar a olhar não é o app — é o sistema operacional.
 A série local (`@local/dsh-spellcheck-composer` 1.0 a 2.2) e esta publicação (`1.0.0`) são
 o mesmo código, exceto por duas coisas: o nome do pacote e a remoção da sonda de diagnóstico
 que existia só para a investigação.
+
+## 1.1.2 — 10/12/2026 — o clique passa a ser visível
+
+Teste real mostrou que a dúvida não era sobre a regra: era sobre **não haver sinal nenhum** de
+que a palavra entrou. O item do menu mudava de "Adicionar" para "Remover" apenas na próxima
+abertura, então quem clicasse ficava sem confirmação e sem saber se a ação tinha valido.
+
+- **Aviso na tela** ao adicionar e ao remover, com o texto do que aconteceu. Some em 2,2 s.
+- **`window.__dshSpellcheck`** (diagnóstico, somente leitura): `aprendidas()` lista o
+  dicionário pessoal, `conhecida(p)` e `sugestoes(p)` respondem na hora. Permite verificar
+  no console se a palavra realmente entrou, em vez de deduzir pelo menu.
+
+Nenhuma regra de aprovação existe: a palavra é aceita no clique. O que não havia era retorno.
