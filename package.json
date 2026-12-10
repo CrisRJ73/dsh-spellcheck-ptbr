@@ -1,6 +1,6 @@
 ﻿{
   "name": "dsh-spellcheck-ptbr",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Brazilian Portuguese spell check for the DeepSeek Harness composer: wavy underline, right-click suggestions, one-click replacement, a personal dictionary, and rescue of punctuation typed in place of a letter â€” with no dependency on the Electron main process.",
   "type": "module",
   "license": "MIT",

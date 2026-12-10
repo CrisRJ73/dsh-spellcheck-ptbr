@@ -1,37 +1,37 @@
-// =====================================================================================
-// dsh-spellcheck-ptbr — metade de CLIENTE (roda no navegador/renderer)
+﻿// =====================================================================================
+// dsh-spellcheck-ptbr â€” metade de CLIENTE (roda no navegador/renderer)
 // =====================================================================================
 //
 // O que este arquivo faz, em uma frase: sublinha as palavras que ele sabe corrigir e, no
-// botão direito, abre um menu próprio cujas opções substituem a palavra clicada.
+// botÃ£o direito, abre um menu prÃ³prio cujas opÃ§Ãµes substituem a palavra clicada.
 //
-// POR QUE NÃO USAR O CORRETOR DO NAVEGADOR
+// POR QUE NÃƒO USAR O CORRETOR DO NAVEGADOR
 // ----------------------------------------
-// O compositor do DSH é um `contenteditable` (Lexical). O Chromium consegue verificar
-// ortografia nele, e chega a desenhar o sublinhado — mas a caixa de sugestões do Chromium
-// NÃO substitui a palavra: ela é desenhada pelo processo do navegador, fora do DOM, e o
-// clique não tem para onde ir. Além disso ela disputa o mesmo botão direito com o menu da
-// aplicação. Testamos esse caminho a fundo: o atributo `spellcheck="true"` foi ligado, o
-// dicionário pt-BR foi instalado na pasta do app, e o resultado continuou sendo uma caixa
+// O compositor do DSH Ã© um `contenteditable` (Lexical). O Chromium consegue verificar
+// ortografia nele, e chega a desenhar o sublinhado â€” mas a caixa de sugestÃµes do Chromium
+// NÃƒO substitui a palavra: ela Ã© desenhada pelo processo do navegador, fora do DOM, e o
+// clique nÃ£o tem para onde ir. AlÃ©m disso ela disputa o mesmo botÃ£o direito com o menu da
+// aplicaÃ§Ã£o. Testamos esse caminho a fundo: o atributo `spellcheck="true"` foi ligado, o
+// dicionÃ¡rio pt-BR foi instalado na pasta do app, e o resultado continuou sendo uma caixa
 // inerte. Por isso o plugin desliga o corretor nativo e faz o trabalho sozinho.
 //
 // FLUXO
 // -----
 //   1. o Host (index.js) baixa uma lista de 50 mil palavras e serve em
 //      /dsh-spellcheck/pt-br.txt.gz;
-//   2. este módulo baixa a lista UMA vez e monta dois índices em memória:
-//        WORDS  — palavra -> frequência (para saber o que é palavra válida)
-//        FOLDED — palavra sem acento -> variantes (para achar "você" a partir de "voce")
-//   3. a cada pausa na digitação (~280 ms) uma camada invisível desenha a linha ondulada
-//      embaixo das palavras reprovadas que TENHAM sugestão;
-//   4. no botão direito sobre uma palavra reprovada, um menu é aberto no cursor;
-//   5. ao clicar numa opção, o texto é substituído e o sublinhado é recalculado.
+//   2. este mÃ³dulo baixa a lista UMA vez e monta dois Ã­ndices em memÃ³ria:
+//        WORDS  â€” palavra -> frequÃªncia (para saber o que Ã© palavra vÃ¡lida)
+//        FOLDED â€” palavra sem acento -> variantes (para achar "vocÃª" a partir de "voce")
+//   3. a cada pausa na digitaÃ§Ã£o (~280 ms) uma camada invisÃ­vel desenha a linha ondulada
+//      embaixo das palavras reprovadas que TENHAM sugestÃ£o;
+//   4. no botÃ£o direito sobre uma palavra reprovada, um menu Ã© aberto no cursor;
+//   5. ao clicar numa opÃ§Ã£o, o texto Ã© substituÃ­do e o sublinhado Ã© recalculado.
 //
-// DECISÃO DE PROJETO: só sublinhamos o que sabemos corrigir. Nome próprio, sigla e termo
-// técnico que o dicionário não conhece e para o qual não há candidato ficam limpos. É o
-// oposto do corretor tradicional, que pinta tudo de vermelho e não oferece saída.
+// DECISÃƒO DE PROJETO: sÃ³ sublinhamos o que sabemos corrigir. Nome prÃ³prio, sigla e termo
+// tÃ©cnico que o dicionÃ¡rio nÃ£o conhece e para o qual nÃ£o hÃ¡ candidato ficam limpos. Ã‰ o
+// oposto do corretor tradicional, que pinta tudo de vermelho e nÃ£o oferece saÃ­da.
 //
-// Nada aqui depende de Electron; o mesmo código roda no app Desktop e em `dsh web`.
+// Nada aqui depende de Electron; o mesmo cÃ³digo roda no app Desktop e em `dsh web`.
 
 window.__ModuleLoader__.load({
   id: 'dsh-spellcheck-ptbr',
@@ -40,6 +40,8 @@ window.__ModuleLoader__.load({
     const WORDS_URL = '/dsh-spellcheck/pt-br.txt.gz'; // rota servida pela metade de Host
     const MAX_SUGGESTIONS = 6; // mais que isso o menu fica maior que o interesse
     const IS_ELECTRON = /Electron\/\d/.test(navigator.userAgent || '');
+    // Versao reportada em todos os eventos: uma so, para o diagnostico remoto dizer a verdade.
+    const VERSAO = '1.2.0';
 
     // Campos em que o plugin atua. `contenteditable` cobre o compositor (Lexical) e
     // textarea/input cobrem os campos simples da interface.
@@ -56,40 +58,40 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- dicionario
 
     // -------------------------------------------------------------------------------
-    // ÍNDICES DO DICIONÁRIO
+    // ÃNDICES DO DICIONÃRIO
     // -------------------------------------------------------------------------------
-    // WORDS  — a lista de frequência do português (50 mil formas, incluindo plurais e
-    //          conjugações, porque é derivada de legenda, não de dicionário formal).
-    //          Mapa palavra -> frequência. Serve só para responder "isto é palavra?".
-    // FOLDED — a mesma lista sem acentos. É o que permite corrigir o erro mais comum de
-    //          quem digita em teclado que não é ABNT2: a palavra certa existe, só falta
-    //          o acento. "voce" e "você" caem no mesmo balde.
-    // ALPHABET — as letras que aparecem na lista; o gerador de candidatos usa só elas,
-    //          o que reduz o espaço de busca e evita sugerir coisa que não existe.
-    const WORDS = new Map(); // palavra -> frequência
-    const FOLDED = new Map(); // palavra sem acento -> [até 4 variantes]
+    // WORDS  â€” a lista de frequÃªncia do portuguÃªs (50 mil formas, incluindo plurais e
+    //          conjugaÃ§Ãµes, porque Ã© derivada de legenda, nÃ£o de dicionÃ¡rio formal).
+    //          Mapa palavra -> frequÃªncia. Serve sÃ³ para responder "isto Ã© palavra?".
+    // FOLDED â€” a mesma lista sem acentos. Ã‰ o que permite corrigir o erro mais comum de
+    //          quem digita em teclado que nÃ£o Ã© ABNT2: a palavra certa existe, sÃ³ falta
+    //          o acento. "voce" e "vocÃª" caem no mesmo balde.
+    // ALPHABET â€” as letras que aparecem na lista; o gerador de candidatos usa sÃ³ elas,
+    //          o que reduz o espaÃ§o de busca e evita sugerir coisa que nÃ£o existe.
+    const WORDS = new Map(); // palavra -> frequÃªncia
+    const FOLDED = new Map(); // palavra sem acento -> [atÃ© 4 variantes]
     const ALPHABET = new Set();
     let dictReady = false;
 
     // -------------------------------------------------------------------------------
-    // DICIONÁRIO PESSOAL
+    // DICIONÃRIO PESSOAL
     // -------------------------------------------------------------------------------
-    // Existe porque a lista de frequência não cobre tudo: "imobilização" recebia apenas
-    // "mobilização" como sugestão e um termo legítimo ficava eternamente sublinhado, sem
-    // saída. Agora a palavra aceita entra num conjunto que vale como "conhecida".
+    // Existe porque a lista de frequÃªncia nÃ£o cobre tudo: "imobilizaÃ§Ã£o" recebia apenas
+    // "mobilizaÃ§Ã£o" como sugestÃ£o e um termo legÃ­timo ficava eternamente sublinhado, sem
+    // saÃ­da. Agora a palavra aceita entra num conjunto que vale como "conhecida".
     //
     // Duas camadas: localStorage (resposta imediata, funciona sem Host) e arquivo do Host
-    // (sobrevive a limpeza de cache do navegador e vale em qualquer perfil). O Host é
-    // opcional — se a rota não existir, tudo continua funcionando só no navegador.
+    // (sobrevive a limpeza de cache do navegador e vale em qualquer perfil). O Host Ã©
+    // opcional â€” se a rota nÃ£o existir, tudo continua funcionando sÃ³ no navegador.
     const LEARNED_KEY = 'dsh-spellcheck-aprendidas';
     const ROTA_LISTA = '/dsh-spellcheck/aprendidas';
     const ROTA_APRENDER = '/dsh-spellcheck/aprender';
     const LEARNED = new Set();
-    // Índice sem acento das palavras aprendidas. Sem ele, "imobilizacao" (digitado sem
-    // acento) nunca receberia "imobilização" como sugestão — o índice FOLDED é construído
-    // só a partir da lista de frequência.
+    // Ãndice sem acento das palavras aprendidas. Sem ele, "imobilizacao" (digitado sem
+    // acento) nunca receberia "imobilizaÃ§Ã£o" como sugestÃ£o â€” o Ã­ndice FOLDED Ã© construÃ­do
+    // sÃ³ a partir da lista de frequÃªncia.
     const LEARNED_FOLDED = new Map();
-    // Frequência fictícia de uma palavra aprendida. Entra no ranking sem dominar a lista.
+    // FrequÃªncia fictÃ­cia de uma palavra aprendida. Entra no ranking sem dominar a lista.
     const LEARNED_FREQ = 2000;
 
     function reindexarAprendidas() {
@@ -119,7 +121,7 @@ window.__ModuleLoader__.load({
       } catch { /* cota estourada ou bloqueio: ignora */ }
     }
 
-    // Fonte única da verdade sobre "esta palavra está correta?".
+    // Fonte Ãºnica da verdade sobre "esta palavra estÃ¡ correta?".
     function isKnown(palavra) {
       const chave = String(palavra || '').toLowerCase();
       return WORDS.has(chave) || LEARNED.has(chave);
@@ -131,7 +133,7 @@ window.__ModuleLoader__.load({
       salvarAprendidas();
       try {
         fetch(ROTA_APRENDER + '?w=' + encodeURIComponent(palavra), { method: 'POST' })
-          .catch(() => { /* Host sem rota: fica só no navegador */ });
+          .catch(() => { /* Host sem rota: fica sÃ³ no navegador */ });
       } catch { /* idem */ }
     }
 
@@ -141,7 +143,7 @@ window.__ModuleLoader__.load({
       salvarAprendidas();
     }
 
-    // Traz o que já foi aprendido em outra sessão/perfil e mescla com o local.
+    // Traz o que jÃ¡ foi aprendido em outra sessÃ£o/perfil e mescla com o local.
     function sincronizarAprendidas() {
       try {
         fetch(ROTA_LISTA)
@@ -162,8 +164,8 @@ window.__ModuleLoader__.load({
 
     carregarAprendidas();
 
-    // Confirmação visual: sem ela, clicar em "Adicionar" não produz nenhum sinal e o
-    // usuário não tem como saber se funcionou — foi exatamente a dúvida que apareceu no
+    // ConfirmaÃ§Ã£o visual: sem ela, clicar em "Adicionar" nÃ£o produz nenhum sinal e o
+    // usuÃ¡rio nÃ£o tem como saber se funcionou â€” foi exatamente a dÃºvida que apareceu no
     // primeiro teste real.
     let avisoTimer = null;
     function avisar(texto) {
@@ -189,8 +191,8 @@ window.__ModuleLoader__.load({
       } catch { /* interface indisponivel: segue sem aviso */ }
     }
 
-    // Diagnóstico acessível pelo console do app: permite responder "a palavra entrou no
-    // dicionário?" sem adivinhação. Somente leitura.
+    // DiagnÃ³stico acessÃ­vel pelo console do app: permite responder "a palavra entrou no
+    // dicionÃ¡rio?" sem adivinhaÃ§Ã£o. Somente leitura.
     try {
       window.__dshSpellcheck = {
         versao: '1.1.1',
@@ -236,37 +238,37 @@ window.__ModuleLoader__.load({
     }
 
     // -------------------------------------------------------------------------------
-    // MOTOR DE SUGESTÃO
+    // MOTOR DE SUGESTÃƒO
     // -------------------------------------------------------------------------------
-    // Duas famílias de candidato, nesta ordem de confiança:
+    // Duas famÃ­lias de candidato, nesta ordem de confianÃ§a:
     //
-    //   1. VARIANTE DE ACENTO (peso 8) — a mesma palavra com outro acento. Vale inclusive
-    //      quando a forma sem acento está na lista: "voce" aparece na lista de legendas
-    //      (frequência 7.917), mas "você" aparece 495.201 vezes. A regra é aceitar a
-    //      variante acentuada quando ela é pelo menos 5x mais frequente — assim não
-    //      sugerimos acento para palavra que já está certa.
+    //   1. VARIANTE DE ACENTO (peso 8) â€” a mesma palavra com outro acento. Vale inclusive
+    //      quando a forma sem acento estÃ¡ na lista: "voce" aparece na lista de legendas
+    //      (frequÃªncia 7.917), mas "vocÃª" aparece 495.201 vezes. A regra Ã© aceitar a
+    //      variante acentuada quando ela Ã© pelo menos 5x mais frequente â€” assim nÃ£o
+    //      sugerimos acento para palavra que jÃ¡ estÃ¡ certa.
     //
-    //   2. UMA EDIÇÃO DE DISTÂNCIA (pesos 3/2/1) — letra removida, trocada, substituída ou
-    //      inserida. É a correção clássica de erro de digitação e cobre "mensgaem",
-    //      "auqi", "tete". Só roda para palavra DESCONHECIDA: aplicar isso a palavra
-    //      válida encheria o menu de lixo ("casa" -> "caso", "causa").
+    //   2. UMA EDIÃ‡ÃƒO DE DISTÃ‚NCIA (pesos 3/2/1) â€” letra removida, trocada, substituÃ­da ou
+    //      inserida. Ã‰ a correÃ§Ã£o clÃ¡ssica de erro de digitaÃ§Ã£o e cobre "mensgaem",
+    //      "auqi", "tete". SÃ³ roda para palavra DESCONHECIDA: aplicar isso a palavra
+    //      vÃ¡lida encheria o menu de lixo ("casa" -> "caso", "causa").
     //
-    // O ranking final é frequência x peso, cortado em MAX_SUGGESTIONS.
+    // O ranking final Ã© frequÃªncia x peso, cortado em MAX_SUGGESTIONS.
     function suggestionsFor(word) {
       const lower = word.toLowerCase();
       if (!dictReady || lower.length < 2) return [];
 
-      // Palavra já aceita NÃO recebe sugestão de correção. Era o defeito visível: ao
-      // clicar em "imobilização" recém-adicionada, o menu ainda oferecia "mobilização".
+      // Palavra jÃ¡ aceita NÃƒO recebe sugestÃ£o de correÃ§Ã£o. Era o defeito visÃ­vel: ao
+      // clicar em "imobilizaÃ§Ã£o" recÃ©m-adicionada, o menu ainda oferecia "mobilizaÃ§Ã£o".
       if (isKnown(lower)) return [];
 
       const knownFreq = WORDS.get(lower) || 0;
       const scored = new Map();
       const push = (candidate, weight) => {
         if (candidate === lower) return;
-        // Candidata do dicionário pessoal entra com frequência fictícia: sem isso ela era
-        // descartada por não existir na lista de frequência, e a palavra ensinada nunca
-        // servia para corrigir um erro de digitação dela mesma.
+        // Candidata do dicionÃ¡rio pessoal entra com frequÃªncia fictÃ­cia: sem isso ela era
+        // descartada por nÃ£o existir na lista de frequÃªncia, e a palavra ensinada nunca
+        // servia para corrigir um erro de digitaÃ§Ã£o dela mesma.
         const freq = WORDS.get(candidate) || (LEARNED.has(candidate) ? LEARNED_FREQ : 0);
         if (!freq) return;
         const score = freq * weight;
@@ -274,7 +276,7 @@ window.__ModuleLoader__.load({
       };
 
       // 1. variantes de acento. Vale mesmo quando a forma sem acento esta no dicionario
-      //    (a lista de legendas tem "voce"; o portugues e "vocÃª"), desde que a variante
+      //    (a lista de legendas tem "voce"; o portugues e "vocÃƒÂª"), desde que a variante
       //    acentuada seja esmagadoramente mais frequente.
       const sameStem = FOLDED.get(fold(lower)) || [];
       const aprendidasStem = LEARNED_FOLDED.get(fold(lower)) || [];
@@ -301,10 +303,10 @@ window.__ModuleLoader__.load({
         for (const ch of letters) push(lower + ch, 1);
       }
 
-      // 3. Prefixo parecido com uma palavra aprendida. Cobre erro de 2 ou 3 edições no
-      //    fim da palavra ("imobilizaa" -> "imobilização"), que a edição única não alcança.
-      //    Aplica-se SÓ ao dicionário pessoal: varrer 50 mil palavras a cada tecla travaria
-      //    a digitação, e o vocabulário do usuário é pequeno por definição.
+      // 3. Prefixo parecido com uma palavra aprendida. Cobre erro de 2 ou 3 ediÃ§Ãµes no
+      //    fim da palavra ("imobilizaa" -> "imobilizaÃ§Ã£o"), que a ediÃ§Ã£o Ãºnica nÃ£o alcanÃ§a.
+      //    Aplica-se SÃ“ ao dicionÃ¡rio pessoal: varrer 50 mil palavras a cada tecla travaria
+      //    a digitaÃ§Ã£o, e o vocabulÃ¡rio do usuÃ¡rio Ã© pequeno por definiÃ§Ã£o.
       if (scored.size < MAX_SUGGESTIONS) {
         const minimo = Math.max(4, Math.ceil(lower.length * 0.6));
         for (const aprendida of LEARNED) {
@@ -357,15 +359,15 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- palavra sob o cursor
 
     const WORD_CHAR = /[\p{L}\p{M}'-]/u;
-    // Pontuação que, no teclado ABNT2, fica no lugar de uma letra: ';' no lugar de 'ç' é o
-    // erro clássico ("descri;oes" por "descrições"). O tokenizador corta no ';' e o plugin
+    // PontuaÃ§Ã£o que, no teclado ABNT2, fica no lugar de uma letra: ';' no lugar de 'Ã§' Ã© o
+    // erro clÃ¡ssico ("descri;oes" por "descriÃ§Ãµes"). O tokenizador corta no ';' e o plugin
     // passaria a ver apenas "descri" e "oes", sem chance de corrigir.
     const PUNCT_COMO_LETRA = /[;:]/;
 
     // Devolve a forma correta de uma palavra: ela mesma se estiver na lista, ou a variante
-    // acentuada mais frequente se o que está escrito só erra os acentos.
-    // Existe porque "descriçoes" (com ';' trocado por 'ç') não está na lista, mas
-    // "descrições" está — e as duas caem no mesmo balde sem acento.
+    // acentuada mais frequente se o que estÃ¡ escrito sÃ³ erra os acentos.
+    // Existe porque "descriÃ§oes" (com ';' trocado por 'Ã§') nÃ£o estÃ¡ na lista, mas
+    // "descriÃ§Ãµes" estÃ¡ â€” e as duas caem no mesmo balde sem acento.
     function melhorForma(palavra) {
       const lower = String(palavra || '').toLowerCase();
       if (isKnown(lower)) return lower;
@@ -379,13 +381,13 @@ window.__ModuleLoader__.load({
       return melhor ? melhor.variante : null;
     }
 
-    // Tenta reconstruir a palavra quando a pontuação substituiu uma letra.
-    // Devolve { range, corrigir } ou null. Só aceita quando alguma letra do alfabeto forma
-    // uma palavra CONHECIDA — ou seja, nunca inventa: ou existe, ou não oferece nada.
+    // Tenta reconstruir a palavra quando a pontuaÃ§Ã£o substituiu uma letra.
+    // Devolve { range, corrigir } ou null. SÃ³ aceita quando alguma letra do alfabeto forma
+    // uma palavra CONHECIDA â€” ou seja, nunca inventa: ou existe, ou nÃ£o oferece nada.
     function tentarJuncao(node, text, start, end) {
       const inicioLimpo = start === 0 || !WORD_CHAR.test(text[start - 1]);
 
-      // caso A: pontuação DEPOIS do token ("descri;oes", cursor em "descri")
+      // caso A: pontuaÃ§Ã£o DEPOIS do token ("descri;oes", cursor em "descri")
       if (inicioLimpo && end < text.length && PUNCT_COMO_LETRA.test(text[end])) {
         let fimCauda = end + 1;
         while (fimCauda < text.length && WORD_CHAR.test(text[fimCauda])) fimCauda += 1;
@@ -404,7 +406,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // caso B: pontuação ANTES do token (cursor em "oes", de "descri;oes")
+      // caso B: pontuaÃ§Ã£o ANTES do token (cursor em "oes", de "descri;oes")
       if (start > 0 && PUNCT_COMO_LETRA.test(text[start - 1])) {
         let inicioCauda = start - 1;
         while (inicioCauda > 0 && WORD_CHAR.test(text[inicioCauda - 1])) inicioCauda -= 1;
@@ -462,17 +464,17 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- substituicao
 
     // -------------------------------------------------------------------------------
-    // SUBSTITUIÇÃO DO TEXTO
+    // SUBSTITUIÃ‡ÃƒO DO TEXTO
     // -------------------------------------------------------------------------------
-    // No compositor (Lexical) a substituição passa por `execCommand('insertText')` com a
-    // seleção posta sobre a palavra: isso dispara `beforeinput`/`input`, que o editor
-    // interpreta como digitação normal e reconcilia o estado interno dele.
+    // No compositor (Lexical) a substituiÃ§Ã£o passa por `execCommand('insertText')` com a
+    // seleÃ§Ã£o posta sobre a palavra: isso dispara `beforeinput`/`input`, que o editor
+    // interpreta como digitaÃ§Ã£o normal e reconcilia o estado interno dele.
     //
-    // Se o comando falhar (editor rejeitou, seleção inválida), o plano B é editar o nó de
-    // texto direto. O Lexical observa mutações externas e reconcilia — pode gerar um passo
-    // de histórico estranho, mas não corrompe o documento.
+    // Se o comando falhar (editor rejeitou, seleÃ§Ã£o invÃ¡lida), o plano B Ã© editar o nÃ³ de
+    // texto direto. O Lexical observa mutaÃ§Ãµes externas e reconcilia â€” pode gerar um passo
+    // de histÃ³rico estranho, mas nÃ£o corrompe o documento.
     //
-    // Em textarea/input a via é outra: `setRangeText`, que preserva o cursor.
+    // Em textarea/input a via Ã© outra: `setRangeText`, que preserva o cursor.
     function replaceRange(editable, range, replacement) {
       try {
         if (editable.tagName === 'TEXTAREA' || editable.tagName === 'INPUT') {
@@ -521,13 +523,13 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- menu proprio
 
     // -------------------------------------------------------------------------------
-    // MENU DE CONTEXTO PRÓPRIO
+    // MENU DE CONTEXTO PRÃ“PRIO
     // -------------------------------------------------------------------------------
-    // Não usamos o serviço de menu da aplicação por dois motivos: (a) o alvo dele é uma
-    // família tipada de contexto, que não cobre "palavra sob o cursor dentro do editor";
-    // (b) queremos o menu colado no ponteiro, com uma responsabilidade só — trocar a
-    // palavra. O menu é um nó solto em `document.body`, posicionado em coordenadas de
-    // viewport, com fechamento por clique fora, Escape, rolagem e remoção do plugin.
+    // NÃ£o usamos o serviÃ§o de menu da aplicaÃ§Ã£o por dois motivos: (a) o alvo dele Ã© uma
+    // famÃ­lia tipada de contexto, que nÃ£o cobre "palavra sob o cursor dentro do editor";
+    // (b) queremos o menu colado no ponteiro, com uma responsabilidade sÃ³ â€” trocar a
+    // palavra. O menu Ã© um nÃ³ solto em `document.body`, posicionado em coordenadas de
+    // viewport, com fechamento por clique fora, Escape, rolagem e remoÃ§Ã£o do plugin.
     function createMenu(labels) {
       let root = null;
       let cleanup = null;
@@ -601,12 +603,12 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         // Duas metades do mesmo recurso, registradas juntas:
         //   1. o sublinhado (camada visual);
-        //   2. o menu (interação de botão direito).
-        // Tudo que é registrado aqui devolve função de limpeza: desligar o plugin no
-        // painel Plugins desfaz listeners, observador, camada e menu sem deixar resíduo.
+        //   2. o menu (interaÃ§Ã£o de botÃ£o direito).
+        // Tudo que Ã© registrado aqui devolve funÃ§Ã£o de limpeza: desligar o plugin no
+        // painel Plugins desfaz listeners, observador, camada e menu sem deixar resÃ­duo.
         const pt = /^pt/i.test(navigator.language || '');
         const labels = pt
-          ? { noSuggestions: 'Nenhuma sugestÃ£o' }
+          ? { noSuggestions: 'Nenhuma sugestÃƒÂ£o' }
           : { noSuggestions: 'No suggestions' };
         const menu = createMenu(labels);
         let underlinerRef = null;
@@ -616,27 +618,27 @@ window.__ModuleLoader__.load({
         }
 
         // Sublinhado proprio: o Chromium nao desenha mais nada. Marcamos apenas as palavras
-        // que TEMOS sugestao para oferecer â€” assim nome proprio e termo tecnico sem
+        // que TEMOS sugestao para oferecer Ã¢â‚¬â€ assim nome proprio e termo tecnico sem
         // candidato ficam limpos, em vez de virar vermelho sem correcao possivel.
         const WAVE = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' "
           + "width='6' height='3'><path d='M0 2 Q1.5 0.4 3 2 T6 2' fill='none' "
           + "stroke='%23e5484d' stroke-width='1'/></svg>\") repeat-x";
 
         // ---------------------------------------------------------------------------
-        // SUBLINHADO PRÓPRIO
+        // SUBLINHADO PRÃ“PRIO
         // ---------------------------------------------------------------------------
-        // Camada fixa, transparente a cliques, sobre a página inteira. Para cada palavra
-        // reprovada pedimos as posições reais do texto ao navegador (`Range.getClientRects`)
-        // e desenhamos um traço ondulado (SVG em data URI) logo abaixo de cada pedaço —
-        // uma palavra que quebra de linha gera dois ou três traços e fica certo.
+        // Camada fixa, transparente a cliques, sobre a pÃ¡gina inteira. Para cada palavra
+        // reprovada pedimos as posiÃ§Ãµes reais do texto ao navegador (`Range.getClientRects`)
+        // e desenhamos um traÃ§o ondulado (SVG em data URI) logo abaixo de cada pedaÃ§o â€”
+        // uma palavra que quebra de linha gera dois ou trÃªs traÃ§os e fica certo.
         //
         // Detalhes que importam:
-        //  - não tocamos no DOM do Lexical; só lemos. Nada de embrulhar texto em <span>,
+        //  - nÃ£o tocamos no DOM do Lexical; sÃ³ lemos. Nada de embrulhar texto em <span>,
         //    que quebraria o editor;
-        //  - o desenho é refeito ~280 ms depois da última tecla, e também em rolagem e
-        //    redimensionamento (as coordenadas são de viewport, envelhecem rápido);
-        //  - há um orçamento de 80 palavras por passada: um texto enorme com muitos termos
-        //    desconhecidos não pode travar a digitação;
+        //  - o desenho Ã© refeito ~280 ms depois da Ãºltima tecla, e tambÃ©m em rolagem e
+        //    redimensionamento (as coordenadas sÃ£o de viewport, envelhecem rÃ¡pido);
+        //  - hÃ¡ um orÃ§amento de 80 palavras por passada: um texto enorme com muitos termos
+        //    desconhecidos nÃ£o pode travar a digitaÃ§Ã£o;
         //  - cache por palavra evita recalcular o mesmo erro a cada tecla.
         function createUnderliner() {
           let layer = null;
@@ -667,8 +669,8 @@ window.__ModuleLoader__.load({
             return value;
           }
 
-          // Depois de aceitar/remover uma palavra, o cache guardaria a decisão antiga e o
-          // sublinhado continuaria na tela. Esta função derruba só a entrada afetada.
+          // Depois de aceitar/remover uma palavra, o cache guardaria a decisÃ£o antiga e o
+          // sublinhado continuaria na tela. Esta funÃ§Ã£o derruba sÃ³ a entrada afetada.
           function invalidar(palavra) {
             cache.delete(String(palavra || '').toLowerCase());
           }
@@ -747,14 +749,14 @@ window.__ModuleLoader__.load({
           if (!found || found.word.length < 2) return;
 
           const options = suggestionsFor(found.word);
-          // Resgate de "pontuação no lugar de letra": a sugestão vem pronta do extrator
-          // ("descri;oes" -> "descrições") e o range cobre a pontuação também.
+          // Resgate de "pontuaÃ§Ã£o no lugar de letra": a sugestÃ£o vem pronta do extrator
+          // ("descri;oes" -> "descriÃ§Ãµes") e o range cobre a pontuaÃ§Ã£o tambÃ©m.
           if (found.corrigir && !options.includes(found.corrigir)) options.unshift(found.corrigir);
           const jaAprendida = LEARNED.has(found.word.toLowerCase());
 
-          // A opção de dicionário existe SEMPRE — inclusive quando não há sugestão nenhuma.
-          // É justamente o caso que motivou o recurso: a lista só oferecia a raiz da palavra
-          // ("mobilização" para "imobilização"), e o usuário ficava sem saída.
+          // A opÃ§Ã£o de dicionÃ¡rio existe SEMPRE â€” inclusive quando nÃ£o hÃ¡ sugestÃ£o nenhuma.
+          // Ã‰ justamente o caso que motivou o recurso: a lista sÃ³ oferecia a raiz da palavra
+          // ("mobilizaÃ§Ã£o" para "imobilizaÃ§Ã£o"), e o usuÃ¡rio ficava sem saÃ­da.
           const itens = options.map((option) => ({
             label: option,
             run: () => {
@@ -765,27 +767,27 @@ window.__ModuleLoader__.load({
 
           itens.push(jaAprendida
             ? {
-              label: `Remover "${found.word}" do dicionário`,
+              label: `Remover "${found.word}" do dicionÃ¡rio`,
               run: () => {
                 esquecer(found.word);
-                avisar(`"${found.word}" removida do dicionário`);
+                avisar(`"${found.word}" removida do dicionÃ¡rio`);
                 if (underlinerRef) { underlinerRef.invalidar(found.word); underlinerRef.schedule(); }
-                report({ ev: 'esquecer', v: '2.2.0', word: found.word, total: LEARNED.size });
+                report({ ev: 'esquecer', v: VERSAO, word: found.word, total: LEARNED.size });
               },
             }
             : {
-              label: `Adicionar "${found.word}" ao dicionário`,
+              label: `Adicionar "${found.word}" ao dicionÃ¡rio`,
               run: () => {
                 aprender(found.word);
-                avisar(`"${found.word}" adicionada — agora ela corrige os próprios erros`);
+                avisar(`"${found.word}" adicionada â€” agora ela corrige os prÃ³prios erros`);
                 if (underlinerRef) { underlinerRef.invalidar(found.word); underlinerRef.schedule(); }
-                report({ ev: 'aprender', v: '2.2.0', word: found.word, total: LEARNED.size });
+                report({ ev: 'aprender', v: VERSAO, word: found.word, total: LEARNED.size });
               },
             });
 
           report({
             ev: options.length ? 'ctx' : 'ctx-sem-sugestao', word: found.word,
-            v: '2.2.0', options: options.length,
+            v: VERSAO, options: options.length,
             dict: dictReady, words: WORDS.size, learned: LEARNED.size,
             spellcheck: editable.getAttribute('spellcheck'),
             editableTag: editable.tagName, isCE: editable.isContentEditable,
@@ -843,7 +845,7 @@ window.__ModuleLoader__.load({
             sincronizarAprendidas();
             underliner.refreshNow();
             report({
-              ev: 'load', v: '2.2.0', dict: dictReady, words: WORDS.size,
+              ev: 'load', v: VERSAO, dict: dictReady, words: WORDS.size,
               learned: LEARNED.size,
               marks: underliner.count(), ua: navigator.userAgent.slice(0, 120),
             });

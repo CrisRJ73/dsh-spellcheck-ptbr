@@ -178,3 +178,14 @@ falso positivo nos dois-pontos.
 Fica documentado como **ideia não implementada**: submeter a palavra duvidosa ao próprio
 modelo, como item extra no fim do menu. Cobre o que uma lista de frequência não cobre, mas
 gasta uma requisição por palavra e envia o texto para fora — contra a premissa atual do plugin.
+
+## 1.2.1 — 10/12/2026 — versão reportada de verdade
+
+O diagnóstico remoto (`/dsh-spellcheck/report/last`) reportava `2.1.0` e `2.2.0` em pontos
+diferentes do mesmo arquivo, então não havia como saber qual build estava rodando no navegador
+— e foi exatamente isso que confundiu o teste do resgate de sugestões: o dicionário tinha a
+palavra (`learned: 1`), mas a versão carregada podia ser anterior ao índice sem acento.
+
+- Constante `VERSAO` única (`1.2.1`), usada em todos os eventos de diagnóstico.
+- O evento de carga passa a informar `learned`, permitindo conferir pelo servidor se o
+  dicionário pessoal do navegador está populado sem abrir o console.
