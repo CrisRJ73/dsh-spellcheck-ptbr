@@ -357,6 +357,74 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- palavra sob o cursor
 
     const WORD_CHAR = /[\p{L}\p{M}'-]/u;
+    // Pontuação que, no teclado ABNT2, fica no lugar de uma letra: ';' no lugar de 'ç' é o
+    // erro clássico ("descri;oes" por "descrições"). O tokenizador corta no ';' e o plugin
+    // passaria a ver apenas "descri" e "oes", sem chance de corrigir.
+    const PUNCT_COMO_LETRA = /[;:]/;
+
+    // Devolve a forma correta de uma palavra: ela mesma se estiver na lista, ou a variante
+    // acentuada mais frequente se o que está escrito só erra os acentos.
+    // Existe porque "descriçoes" (com ';' trocado por 'ç') não está na lista, mas
+    // "descrições" está — e as duas caem no mesmo balde sem acento.
+    function melhorForma(palavra) {
+      const lower = String(palavra || '').toLowerCase();
+      if (isKnown(lower)) return lower;
+      const balde = FOLDED.get(fold(lower));
+      if (!balde || !balde.length) return null;
+      let melhor = null;
+      for (const variante of balde) {
+        const freq = WORDS.get(variante) || 0;
+        if (!melhor || freq > melhor.freq) melhor = { variante, freq };
+      }
+      return melhor ? melhor.variante : null;
+    }
+
+    // Tenta reconstruir a palavra quando a pontuação substituiu uma letra.
+    // Devolve { range, corrigir } ou null. Só aceita quando alguma letra do alfabeto forma
+    // uma palavra CONHECIDA — ou seja, nunca inventa: ou existe, ou não oferece nada.
+    function tentarJuncao(node, text, start, end) {
+      const inicioLimpo = start === 0 || !WORD_CHAR.test(text[start - 1]);
+
+      // caso A: pontuação DEPOIS do token ("descri;oes", cursor em "descri")
+      if (inicioLimpo && end < text.length && PUNCT_COMO_LETRA.test(text[end])) {
+        let fimCauda = end + 1;
+        while (fimCauda < text.length && WORD_CHAR.test(text[fimCauda])) fimCauda += 1;
+        const cauda = text.slice(end + 1, fimCauda);
+        if (cauda.length >= 2) {
+          const comeco = text.slice(start, end);
+          for (const letra of ALPHABET) {
+            const corrigida = melhorForma(comeco + letra + cauda);
+            if (corrigida) {
+              const range = document.createRange();
+              range.setStart(node, start);
+              range.setEnd(node, fimCauda);
+              return { range, corrigir: corrigida, palavra: text.slice(start, fimCauda) };
+            }
+          }
+        }
+      }
+
+      // caso B: pontuação ANTES do token (cursor em "oes", de "descri;oes")
+      if (start > 0 && PUNCT_COMO_LETRA.test(text[start - 1])) {
+        let inicioCauda = start - 1;
+        while (inicioCauda > 0 && WORD_CHAR.test(text[inicioCauda - 1])) inicioCauda -= 1;
+        const comeco = text.slice(inicioCauda, start - 1);
+        const cauda = text.slice(start, end);
+        if (comeco.length >= 2 && cauda.length >= 2) {
+          for (const letra of ALPHABET) {
+            const corrigida = melhorForma(comeco + letra + cauda);
+            if (corrigida) {
+              const range = document.createRange();
+              range.setStart(node, inicioCauda);
+              range.setEnd(node, end);
+              return { range, corrigir: corrigida, palavra: text.slice(inicioCauda, end) };
+            }
+          }
+        }
+      }
+
+      return null;
+    }
 
     function wordAtPoint(x, y) {
       let caret = null;
@@ -379,6 +447,11 @@ window.__ModuleLoader__.load({
       while (start > 0 && WORD_CHAR.test(text[start - 1])) start -= 1;
       while (end < text.length && WORD_CHAR.test(text[end])) end += 1;
       if (start === end) return null;
+
+      const juncao = tentarJuncao(node, text, start, end);
+      if (juncao) {
+        return { word: juncao.palavra, range: juncao.range, corrigir: juncao.corrigir };
+      }
 
       const range = document.createRange();
       range.setStart(node, start);
@@ -674,6 +747,9 @@ window.__ModuleLoader__.load({
           if (!found || found.word.length < 2) return;
 
           const options = suggestionsFor(found.word);
+          // Resgate de "pontuação no lugar de letra": a sugestão vem pronta do extrator
+          // ("descri;oes" -> "descrições") e o range cobre a pontuação também.
+          if (found.corrigir && !options.includes(found.corrigir)) options.unshift(found.corrigir);
           const jaAprendida = LEARNED.has(found.word.toLowerCase());
 
           // A opção de dicionário existe SEMPRE — inclusive quando não há sugestão nenhuma.

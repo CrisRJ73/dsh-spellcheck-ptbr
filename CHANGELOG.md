@@ -154,3 +154,27 @@ abertura, então quem clicasse ficava sem confirmação e sem saber se a ação 
   no console se a palavra realmente entrou, em vez de deduzir pelo menu.
 
 Nenhuma regra de aprovação existe: a palavra é aceita no clique. O que não havia era retorno.
+
+## 1.2.0 — 10/12/2026 — pontuação no lugar de letra
+
+Caso levantado pelo usuário: `descri;oes`, digitado de propósito, não recebia `descrições`.
+A causa é de tokenização — o `;` não é caractere de palavra, então o plugin via `descri` e
+`oes`, nunca a palavra inteira. Nenhum ajuste de ranking resolveria.
+
+Medição que definiu a solução: o erro tem **duas** falhas ao mesmo tempo — `;` no lugar de `ç`
+**e** falta do `ã`. Uma substituição simples não alcança; foi preciso combinar com o balde de
+variantes sem acento (`descriçoes` e `descrições` caem no mesmo `descricoes`).
+
+- Reconstrução por junção: quando há `;` ou `:` colado ao token (antes **ou** depois dele), o
+  plugin tenta cada letra do alfabeto naquela posição e resolve a forma correta pelo índice sem
+  acento. Só oferece quando existe palavra correspondente na lista.
+- A sugestão reconstruída entra **no topo** do menu e o intervalo de substituição cobre a
+  pontuação.
+- Dois-pontos legítimos não geram falso positivo (`fim:teste`, `horas:minutos` testados).
+
+Verificado com a lista real: `descri;oes` → `descrições` nos três pontos de cursor; sem
+falso positivo nos dois-pontos.
+
+Fica documentado como **ideia não implementada**: submeter a palavra duvidosa ao próprio
+modelo, como item extra no fim do menu. Cobre o que uma lista de frequência não cobre, mas
+gasta uma requisição por palavra e envia o texto para fora — contra a premissa atual do plugin.
