@@ -85,6 +85,22 @@ window.__ModuleLoader__.load({
     const ROTA_LISTA = '/dsh-spellcheck/aprendidas';
     const ROTA_APRENDER = '/dsh-spellcheck/aprender';
     const LEARNED = new Set();
+    // Índice sem acento das palavras aprendidas. Sem ele, "imobilizacao" (digitado sem
+    // acento) nunca receberia "imobilização" como sugestão — o índice FOLDED é construído
+    // só a partir da lista de frequência.
+    const LEARNED_FOLDED = new Map();
+    // Frequência fictícia de uma palavra aprendida. Entra no ranking sem dominar a lista.
+    const LEARNED_FREQ = 2000;
+
+    function reindexarAprendidas() {
+      LEARNED_FOLDED.clear();
+      for (const palavra of LEARNED) {
+        const chave = fold(palavra);
+        const balde = LEARNED_FOLDED.get(chave);
+        if (!balde) LEARNED_FOLDED.set(chave, [palavra]);
+        else if (!balde.includes(palavra) && balde.length < 8) balde.push(palavra);
+      }
+    }
 
     function carregarAprendidas() {
       try {
@@ -94,6 +110,7 @@ window.__ModuleLoader__.load({
           if (typeof palavra === 'string' && palavra) LEARNED.add(palavra.toLowerCase());
         }
       } catch { /* localStorage bloqueado: segue sem camada local */ }
+      reindexarAprendidas();
     }
 
     function salvarAprendidas() {
@@ -110,6 +127,7 @@ window.__ModuleLoader__.load({
 
     function aprender(palavra) {
       LEARNED.add(palavra.toLowerCase());
+      reindexarAprendidas();
       salvarAprendidas();
       try {
         fetch(ROTA_APRENDER + '?w=' + encodeURIComponent(palavra), { method: 'POST' })
@@ -119,6 +137,7 @@ window.__ModuleLoader__.load({
 
     function esquecer(palavra) {
       LEARNED.delete(palavra.toLowerCase());
+      reindexarAprendidas();
       salvarAprendidas();
     }
 
@@ -135,7 +154,7 @@ window.__ModuleLoader__.load({
               const chave = palavra.toLowerCase();
               if (!LEARNED.has(chave)) { LEARNED.add(chave); mudou = true; }
             }
-            if (mudou) salvarAprendidas();
+            if (mudou) { reindexarAprendidas(); salvarAprendidas(); }
           })
           .catch(() => {});
       } catch { /* sem Host: ignora */ }
@@ -199,11 +218,18 @@ window.__ModuleLoader__.load({
       const lower = word.toLowerCase();
       if (!dictReady || lower.length < 2) return [];
 
+      // Palavra já aceita NÃO recebe sugestão de correção. Era o defeito visível: ao
+      // clicar em "imobilização" recém-adicionada, o menu ainda oferecia "mobilização".
+      if (isKnown(lower)) return [];
+
       const knownFreq = WORDS.get(lower) || 0;
       const scored = new Map();
       const push = (candidate, weight) => {
         if (candidate === lower) return;
-        const freq = WORDS.get(candidate);
+        // Candidata do dicionário pessoal entra com frequência fictícia: sem isso ela era
+        // descartada por não existir na lista de frequência, e a palavra ensinada nunca
+        // servia para corrigir um erro de digitação dela mesma.
+        const freq = WORDS.get(candidate) || (LEARNED.has(candidate) ? LEARNED_FREQ : 0);
         if (!freq) return;
         const score = freq * weight;
         if (score > (scored.get(candidate) || 0)) scored.set(candidate, score);
@@ -212,12 +238,11 @@ window.__ModuleLoader__.load({
       // 1. variantes de acento. Vale mesmo quando a forma sem acento esta no dicionario
       //    (a lista de legendas tem "voce"; o portugues e "vocÃª"), desde que a variante
       //    acentuada seja esmagadoramente mais frequente.
-      const sameStem = FOLDED.get(fold(lower));
-      if (sameStem) {
-        for (const candidate of sameStem) {
-          const freq = WORDS.get(candidate) || 0;
-          if (!knownFreq || freq >= knownFreq * 5) push(candidate, 8);
-        }
+      const sameStem = FOLDED.get(fold(lower)) || [];
+      const aprendidasStem = LEARNED_FOLDED.get(fold(lower)) || [];
+      for (const candidate of [...sameStem, ...aprendidasStem]) {
+        const freq = WORDS.get(candidate) || LEARNED_FREQ;
+        if (!knownFreq || freq >= knownFreq * 5) push(candidate, 8);
       }
 
       // 2. uma edicao de distancia, so para palavra desconhecida: letra trocada,
@@ -236,6 +261,21 @@ window.__ModuleLoader__.load({
           }
         }
         for (const ch of letters) push(lower + ch, 1);
+      }
+
+      // 3. Prefixo parecido com uma palavra aprendida. Cobre erro de 2 ou 3 edições no
+      //    fim da palavra ("imobilizaa" -> "imobilização"), que a edição única não alcança.
+      //    Aplica-se SÓ ao dicionário pessoal: varrer 50 mil palavras a cada tecla travaria
+      //    a digitação, e o vocabulário do usuário é pequeno por definição.
+      if (scored.size < MAX_SUGGESTIONS) {
+        const minimo = Math.max(4, Math.ceil(lower.length * 0.6));
+        for (const aprendida of LEARNED) {
+          if (aprendida === lower) continue;
+          let comum = 0;
+          while (comum < aprendida.length && comum < lower.length
+            && aprendida[comum] === lower[comum]) comum += 1;
+          if (comum >= minimo) push(aprendida, 2);
+        }
       }
 
       return [...scored.entries()]

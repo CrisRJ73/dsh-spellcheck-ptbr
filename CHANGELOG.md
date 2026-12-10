@@ -4,6 +4,30 @@ Este projeto nasceu de um pedido simples — "queria corretor ortográfico no co
 levou cinco versões porque cada tentativa revelou que a camada culpada era outra. O registro
 fica aqui porque as tentativas falhas valem mais que o código final.
 
+## 1.1.1 — 10/12/2026 — a palavra aprendida passa a corrigir
+
+Teste real do usuário: aceitou `imobilização` e depois digitou a mesma palavra errada. Duas
+falhas apareceram — e as duas eram de projeto, não de digitação.
+
+Medição que explicou o caso: `imobilização` **não existe** na lista de 50 mil palavras
+(`mobilização` existe, frequência 153). Por isso a palavra era sublinhada e a única sugestão
+era a raiz.
+
+- **Palavra aceita não recebe mais sugestão.** `suggestionsFor()` não consultava o dicionário
+  pessoal; ao clicar em `imobilização` recém-aceita, o menu ainda oferecia `mobilização`.
+- **Palavra aprendida agora é candidata.** O ranking descartava qualquer candidato ausente da
+  lista de frequência, então o que o usuário ensinava nunca servia para corrigir erro de
+  digitação da própria palavra. Entra com frequência fictícia 2000.
+- **Índice sem acento do dicionário pessoal.** Sem ele, `imobilizacao` (digitado sem acento)
+  não recebia `imobilização` — o índice de variantes era construído só a partir da lista.
+- **Regra de prefixo para o dicionário pessoal.** Erro de 2–3 edições no fim (`imobilizaa`)
+  não é alcançado pela edição única; com prefixo comum ≥ 60%, a palavra aprendida aparece
+  com peso menor. Só vale para o vocabulário do usuário — varrer 50 mil palavras a cada tecla
+  travaria a digitação.
+
+Verificado com as palavras reais do caso: palavra aceita → nenhuma sugestão; `imobilizacao` →
+`imobilização`; `imobilizaa` → `imobilização`; `mobilizacao` → `mobilização`.
+
 ## 1.1.0 — 10/12/2026 — dicionário pessoal
 
 O corretor só sabia dizer "não conheço esta palavra". Quando a lista de frequência não cobria
